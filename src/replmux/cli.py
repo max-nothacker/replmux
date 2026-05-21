@@ -54,6 +54,20 @@ def console_write(text):
     sys.__stdout__.flush()
 
 
+def reply(conn, text):
+    """Send a reply, tolerating a peer that already hung up.
+
+    A client that disconnects before reading the reply (a liveness probe, a
+    client that closed early, or one whose recv cap closed the socket mid-send)
+    must not take the whole server down. Without this guard, sendall() raises
+    BrokenPipeError, which escapes the accept loop and shuts the server down.
+    """
+    try:
+        send_text(conn, text)
+    except (BrokenPipeError, OSError) as exc:
+        console_write(f"[client disconnected before reply: {exc}]\n")
+
+
 def print_result(result):
     if result is None:
         return
@@ -204,13 +218,13 @@ def start_session():
                 except Exception as exc:
                     output = f"[PROTOCOL ERROR] {exc}\n"
                     console_write(output)
-                    send_text(conn, output)
+                    reply(conn, output)
                     continue
 
                 if code == EXIT_COMMAND:
                     output = "\n[SYSTEM]: Shutdown signal received. Closing server.\n"
                     console_write(output)
-                    send_text(conn, output)
+                    reply(conn, output)
                     break
 
                 console_write(f"\n{BLUE}[INCOMING COMMAND]{RESET}\n{code}\n")
@@ -235,7 +249,7 @@ def start_session():
                 output = redirected.getvalue()
 
                 console_write(f"{GREEN}[OUTPUT]{RESET}\n{output}")
-                send_text(conn, output)
+                reply(conn, output)
 
     finally:
         server.close()
